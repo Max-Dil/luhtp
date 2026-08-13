@@ -2,3 +2,4 @@
 logs/*
 bin/*
 lunet
+*.o

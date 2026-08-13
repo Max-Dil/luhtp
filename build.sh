@@ -6,6 +6,11 @@ make
 mv ws_tools.so bin/ws_tools.so
 mv ws_frame.so bin/ws_frame.so
 
+echo "Build httpc"
+cd "$CURRENT_DIR/deps/httpc" || exit 1
+make
+mv httpc.so "$CURRENT_DIR/bin/httpc.so"
+
 echo "Build cjson"
 cd "$CURRENT_DIR/deps/cjson" || exit 1
 mkdir -p build && cd build
