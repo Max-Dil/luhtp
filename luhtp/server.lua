@@ -230,4 +230,26 @@ function server:listen(host, port, reuse_port)
     end)
 end
 
+function server:close()
+    if not self.running then
+        return
+    end
+
+    self.running = false
+
+    if self.__client_pool then
+        for i = #self.__client_pool.items, 1, -1 do
+            local obj = self.__client_pool.items[i]
+            obj:close()
+        end
+    end
+
+    if self.__tcp then
+        socket.close(self.__tcp)
+        self.__tcp = nil
+    end
+
+    logs:write("info", string.format("HTTP server %s:%d closed", self.host or "unknown", self.port or "unknown"))
+end
+
 return server

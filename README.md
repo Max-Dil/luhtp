@@ -8,8 +8,9 @@ A high-performance coroutine-based http library for LuaJIT, built on top of lune
 ## Modules
 
 ### Core Module (`luhtp`)
-- `spawn(func)`: Create and run a new coroutine
-- `sleep(ms)`: Suspend coroutine for specified milliseconds
+- `spawn(func)`: Create and run a new coroutine (lunet.spawn)
+- `sleep(ms)`: Suspend coroutine for specified milliseconds (lunet.sleep)
+- `close`: Close luhtp modules
 
 ### Server Module (`luhtp.server`)
 - `new(self, host, port, is_reuse_port)`: Create http server
@@ -22,6 +23,7 @@ A high-performance coroutine-based http library for LuaJIT, built on top of lune
 - `options(self, path, handler)`: Create OPTIONS request
 - `group(self, path, handler)`: Create router
 - `listen(self, host, port, reuse_port)`: Launch HTTP server
+- `close(self)`: Close HTTP server
 
 ### Middleware Module (`luhtp.middleware`)
 - `use(self, fn)`: Add new middleware
@@ -55,6 +57,15 @@ A high-performance coroutine-based http library for LuaJIT, built on top of lune
 - `process(request_string)`
 - `getpeername()`
 - `close()`
+
+### Logs Module (luhtp.logs)
+- `write(level, message)`
+- `close()`
+- `is_debug`
+
+### Signals Module (luhtp.signals)
+- `wait(name)`: INT, TERM, HUP, QUIT (lunet.signal.wait)
+- `register(name, callback)`
 
 ## Objects
 
@@ -117,6 +128,35 @@ server:get("/", function (req, res, client)
 end)
 
 server:listen("127.0.0.1", 8080)
+```
+
+### Signals
+```lua
+local luhtp = require("luhtp.init")
+
+local server = luhtp.server:new()
+
+server:get("/", function (req, res, client)
+    res:send("Hello, world!")
+end)
+
+local shutdown = function (success, err)
+    if success then
+        print("Server shutdown")
+        server:close()
+        luhtp:close()
+        os.exit()
+    else
+        print("Server shutdown error", err)
+    end
+end
+
+luhtp.signal.register("INT",  shutdown)
+luhtp.signal.register("TERM", shutdown)
+luhtp.signal.register("HUP",  shutdown)
+luhtp.signal.register("QUIT", shutdown)
+
+server:listen("127.0.0.1", 8090, true)
 ```
 
 ## Build
