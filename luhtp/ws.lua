@@ -2,6 +2,7 @@ local socket = require("lunet.socket")
 local frame  = require("ws_frame")
 local tools  = require("ws_tools")
 local logs   = require("luhtp.logs")
+local pool   = require("luhtp.pool")
 
 local ws = {}
 ws.__index = ws
@@ -16,29 +17,33 @@ ws.PONG         = frame.PONG         or 10
 ws.decode_close = frame.decode_close
 ws.encode_close = frame.encode_close
 
+local ws_pool = pool:new(0, 14, ws)
+local list_pool = pool:new(4, 0)
+
 function ws:_push_queue(opcode, message)
     self._q_tail = self._q_tail + 1
-    local item = self._queue[self._q_tail]
-    if not item then
-        item = {}
-        self._queue[self._q_tail] = item
-    end
-    item.opcode  = opcode
-    item.message = message
+    self._q_opcodes[self._q_tail] = opcode
+    self._q_messages[self._q_tail] = message
 end
 
 function ws:_pop_queue()
     if self._q_head > self._q_tail then
+        self._q_head = 1
+        self._q_tail = 0
         return nil, nil
     end
-    local item = self._queue[self._q_head]
-    local opcode, message = item.opcode, item.message
+
+    local opcode = self._q_opcodes[self._q_head]
+    local message = self._q_messages[self._q_head]
+
+    self._q_messages[self._q_head] = nil
 
     self._q_head = self._q_head + 1
     if self._q_head > self._q_tail then
         self._q_head = 1
         self._q_tail = 0
     end
+
     return opcode, message
 end
 
@@ -143,6 +148,19 @@ function ws:close(code, reason)
     socket.close(self._tcp)
 end
 
+function ws:free()
+    self._tcp = nil
+    self._buf = ""
+    self._frag_buf = nil
+    self._frag_opcode = nil
+
+    if self._q_messages then
+        table.clear(self._q_messages)
+    end
+
+    ws_pool:free(self)
+end
+
 local function is_ws_request(req)
     local upgrade    = req.headers["upgrade"]    or ""
     local connection = req.headers["connection"] or ""
@@ -153,24 +171,38 @@ end
 
 local function parse_client_protocols(req)
     local header = req.headers["sec-websocket-protocol"]
-    if not header then return {} end
-    local list = {}
+    if not header then return nil end
+
+    local list = list_pool:get()
+    local idx = 1
     for proto in header:gmatch("[^,%s]+") do
-        table.insert(list, proto)
+        list[idx] = proto
+        idx = idx + 1
     end
+    table.clear(list)
     return list
 end
 
 local function negotiate_protocol(client_protocols, server_protocols)
+    if not client_protocols then return nil end
+
+    local chosen = nil
     if not server_protocols or #server_protocols == 0 then
-        return client_protocols[1]
-    end
-    for _, sp in ipairs(server_protocols) do
-        for _, cp in ipairs(client_protocols) do
-            if sp == cp then return sp end
+        chosen = client_protocols[1]
+    else
+        for _, sp in ipairs(server_protocols) do
+            for _, cp in ipairs(client_protocols) do
+                if sp == cp then
+                    chosen = sp
+                    break
+                end
+            end
+            if chosen then break end
         end
     end
-    return nil
+
+    list_pool:free(client_protocols)
+    return chosen
 end
 
 local MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -216,20 +248,23 @@ local function upgrade(req, client_data, opts)
     local tcp = client_data.tcp or client_data.__tcp
     socket.write(tcp, handshake_response(req, chosen))
 
-    local instance = setmetatable({
-        _tcp             = tcp,
-        host             = client_data.host,
-        port             = client_data.port,
-        _queue           = {},
-        _q_head          = 1,
-        _q_tail          = 0,
-        _buf             = "",
-        closed           = false,
-        protocol         = chosen,
-        _frag_buf        = nil,
-        _frag_opcode     = nil,
-        max_message_size = opts.max_message_size or (4 * 1024 * 1024)
-    }, ws)
+    local instance = ws_pool:get()
+
+    instance._tcp             = tcp
+    instance.host             = client_data.host
+    instance.port             = client_data.port
+
+    if not instance._q_opcodes then instance._q_opcodes = {} end
+    if not instance._q_messages then instance._q_messages = {} end
+
+    instance._q_head          = 1
+    instance._q_tail          = 0
+    instance._buf             = ""
+    instance.closed           = false
+    instance.protocol         = chosen
+    instance._frag_buf        = nil
+    instance._frag_opcode     = nil
+    instance.max_message_size = opts.max_message_size or (4 * 1024 * 1024)
 
     client_data.ws = instance
     client_data._ws_upgraded = true

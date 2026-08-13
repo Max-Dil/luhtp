@@ -48,7 +48,7 @@ A high-performance coroutine-based http library for LuaJIT, built on top of lune
 - `file_exists(path)`
 
 ### Pool Module (`luhtp.pool`)
-- `new(asize, tsize, max_size, meta)`
+- `new(asize, tsize, meta)`
 - `get()`
 - `free(item)`
 
@@ -97,10 +97,9 @@ A high-performance coroutine-based http library for LuaJIT, built on top of lune
 - `groups`: routers
 - `_params`: cache params
 
-### Pool ('luhtp.pool:new(asize, tsize, max_size, meta)')
+### Pool ('luhtp.pool:new(asize, tsize, meta)')
 - `asize`: array size
 - `tsize`: table size
-- `max`: max pool size
 - `count`: current pool size
 - `items`: pool items
 - `meta`: meta table

@@ -1,15 +1,12 @@
 local pool = {}
 pool.__index = pool
 
-function pool:new(asize, tsize, max_size, meta)
-    max_size = max_size or 10000
-
+function pool:new(asize, tsize, meta)
     local obj = {
         asize = asize or 0,
         tsize = tsize or 0,
-        max   = max_size,
         count = 0,
-        items = table.new(max_size, 0),
+        items = {},
         meta  = meta
     }
 
@@ -34,12 +31,10 @@ end
 
 function pool:free(item)
     local count = self.count
-    if count < self.max then
-        table.clear(item)
-        count = count + 1
-        self.items[count] = item
-        self.count = count
-    end
+    table.clear(item)
+    count = count + 1
+    self.items[count] = item
+    self.count = count
 end
 
 return pool

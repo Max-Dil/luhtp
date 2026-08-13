@@ -191,7 +191,7 @@ function server:new()
         __tcp         = nil,
         __middleware  = middleware:new(),
         __router      = router:new(),
-        __client_pool = pool:new(0, 0, 8192, client)
+        __client_pool = pool:new(0, 0, client)
     }
     return setmetatable(obj, server)
 end
