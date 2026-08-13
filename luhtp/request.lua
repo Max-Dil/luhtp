@@ -68,7 +68,7 @@ function request.parse(raw_request, client_data, req)
         local query_string = path:sub(question_mark + 1)
         req.path = path:sub(1, question_mark - 1)
 
-        req.query = util.parse_query_string(query_string)
+        req.query = util.parse_query_string(query_string, req.query)
     else
         req.path = path
     end

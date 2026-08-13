@@ -12,6 +12,7 @@ local status_lines = setmetatable({}, {
 })
 
 local CRLF = "\r\n"
+local buffer = {}
 
 local response = {}
 response.__index = response
@@ -20,8 +21,7 @@ function response:new()
     local obj = {
         status_code = 200,
         headers = {},
-        body = "",
-        _buf = {}
+        body = ""
     }
     setmetatable(obj, response)
     obj:reset()
@@ -101,28 +101,27 @@ function response:close_connection()
 end
 
 function response:build()
-    local buf = self._buf
-    table.clear(buf)
+    table.clear(buffer)
 
     local n = 1
-    buf[n] = status_lines[self.status_code]
+    buffer[n] = status_lines[self.status_code]
     n = n + 1
 
     local body_str = self.body or ""
     self.headers["Content-Length"] = tostring(#body_str)
 
     for key, value in pairs(self.headers) do
-        buf[n] = key
-        buf[n+1] = ": "
-        buf[n+2] = value
-        buf[n+3] = CRLF
+        buffer[n] = key
+        buffer[n+1] = ": "
+        buffer[n+2] = value
+        buffer[n+3] = CRLF
         n = n + 4
     end
 
-    buf[n] = CRLF
-    buf[n+1] = body_str
+    buffer[n] = CRLF
+    buffer[n+1] = body_str
 
-    return table.concat(buf)
+    return table.concat(buffer)
 end
 
 return response

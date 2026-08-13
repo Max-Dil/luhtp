@@ -120,7 +120,13 @@ function client:process(request_string)
         local route_handler, params = self.__server.__router:find_route(req.method, req.path)
         if route_handler then
             req.params = params or {}
-            route_handler(req, res, self)
+
+            local success, err_msg = pcall(route_handler, req, res, self)
+
+            if not success then
+                logs:write("error", string.format("Handler error [%s %s]: %s", req.method, req.path, tostring(err_msg)))
+                res:reset():status(500):send("<h1>500 - Internal Server Error</h1>"):close_connection()
+            end
         else
             res:status(404):send("<h1>404 - Not Found</h1>")
         end
