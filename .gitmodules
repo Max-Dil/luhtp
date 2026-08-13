@@ -1,6 +1,6 @@
 [submodule "deps/lunet"]
 	path = deps/lunet
-	url = https://github.com/lunet-io/lunet.git
+	url = https://github.com/Max-Dil/luhtp.git
 [submodule "deps/cjson"]
 	path = deps/cjson
 	url = https://github.com/mpx/lua-cjson.git
