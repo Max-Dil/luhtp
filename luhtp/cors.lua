@@ -1,3 +1,11 @@
+local function build_lookup(list)
+    local lookup = {}
+    for _, item in ipairs(list) do
+        lookup[item:lower()] = true
+    end
+    return lookup
+end
+
 local cors = function(options)
     options = options or {}
     local allowed_origins = options.origins or {"*"}
@@ -6,33 +14,32 @@ local cors = function(options)
     local allow_credentials = options.credentials or false
     local max_age = options.max_age or 86400
 
-    local trim = function(str)
-        return str:gsub("^%s+", ""):gsub("%s+$", "")
-    end
+    local origins_lookup = build_lookup(allowed_origins)
+    local methods_lookup = build_lookup(allowed_methods)
+    local headers_lookup = build_lookup(allowed_headers)
 
-    local origins_lookup = {}
-    for _, origin in ipairs(allowed_origins) do
-        origins_lookup[origin] = true
-    end
-
-    local methods_lookup = {}
-    for _, method in ipairs(allowed_methods) do
-        methods_lookup[method] = true
+    local function check_method(method)
+        if not methods_lookup[method:lower()] then
+            return false
+        end
+        return true
     end
 
     return function(req, res, next)
         local origin = req.headers.origin
 
+        if not origin then
+            return next()
+        end
+
         local current_origin = "*"
 
-        if origin then
-            if origins_lookup[origin] then
-                current_origin = origin
-            elseif origins_lookup["*"] then
-                current_origin = "*"
-            else
-                current_origin = "null"
-            end
+        if origins_lookup[origin] then
+            current_origin = origin
+        elseif origins_lookup["*"] then
+            current_origin = "*"
+        else
+            current_origin = "null"
         end
 
         if allow_credentials and current_origin == "*" then
@@ -53,40 +60,28 @@ local cors = function(options)
 
         if req.method == "OPTIONS" then
             local requested_method = req.headers["access-control-request-method"]
-            if requested_method and not methods_lookup[requested_method] then
-                res:status(405):json({ error = "Method not allowed by CORS policy: " .. tostring(requested_method) })
+            if requested_method and not check_method(requested_method) then
+                res:status(405):send("Method not allowed by CORS policy: " .. requested_method)
                 return
             end
 
             local requested_headers = req.headers["access-control-request-headers"]
             if requested_headers then
-                local headers = {}
                 for header in requested_headers:gmatch("[^,]+") do
-                    header = trim(header)
-                    table.insert(headers, header)
-                end
-
-                for _, header in ipairs(headers) do
-                    local allowed = false
-                    for _, allowed_header in ipairs(allowed_headers) do
-                        if header:lower() == allowed_header:lower() then
-                            allowed = true
-                            break
-                        end
-                    end
-                    if not allowed then
-                        res:status(400):json({ error = "Header not allowed by CORS policy: " .. header })
+                    header = header:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+                    if not headers_lookup[header] then
+                        res:status(400):send("Header not allowed by CORS policy: " .. header)
                         return
                     end
                 end
             end
 
-            res:status(204):send("true")
+            res:status(204):send()
             return
         end
 
-        if not methods_lookup[req.method] then
-            res:status(405):json({ error = "Method not allowed by CORS policy" })
+        if not check_method(req.method) then
+            res:status(405):send("Method not allowed by CORS policy")
             return
         end
 
