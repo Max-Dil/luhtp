@@ -1,6 +1,11 @@
 #!/bin/bash
 CURRENT_DIR=$(pwd)
 
+echo "Build luhtp utils"
+make
+mv ws_tools.so bin/ws_tools.so
+mv ws_frame.so bin/ws_frame.so
+
 echo "Build cjson"
 cd "$CURRENT_DIR/deps/cjson" || exit 1
 mkdir -p build && cd build

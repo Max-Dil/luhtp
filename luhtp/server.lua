@@ -17,9 +17,9 @@ client.__index = client
 local crlf                   = "\r\n\r\n"
 local content_length_pattern = "[Cc]ontent%-[Ll]ength:%s*(%d+)"
 
-local __client_obj
+local _client_obj
 local function __client_listen()
-    local obj = __client_obj
+    local obj = _client_obj
     local buffer = ""
     local headers_received = false
     local content_length = 0
@@ -132,6 +132,10 @@ function client:process(request_string)
         end
     end
 
+    if self._ws_upgraded then
+        return false
+    end
+
     local response_data = res:build()
     socket.write(self.__tcp, response_data)
 
@@ -154,7 +158,7 @@ function client:new(server, client_tcp)
     obj.__server = server
     obj.__tcp    = client_tcp
 
-    __client_obj = obj
+    _client_obj = obj
     lunet.spawn(__client_listen)
 end
 
@@ -163,8 +167,17 @@ function client:getpeername()
 end
 
 function client:close()
-    self.__server.__client_pool:free(self)
-    socket.close(self.__tcp)
+    self._ws_upgraded = false
+    self.ws = nil
+
+    if self.__server then
+        self.__server.__client_pool:free(self)
+        self.__server = nil
+    end
+    if self.__tcp then
+        socket.close(self.__tcp)
+        self.__tcp = nil
+    end
 end
 
 local server   = {}

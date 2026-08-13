@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Тест WebSocket</title>
+    <style>
+        body { font-family: sans-serif; margin: 20px; }
+        #log {
+            border: 1px solid #ccc;
+            height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+            background: #f9f9f9;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .controls { margin: 10px 0; }
+        .controls input { width: 300px; }
+        .controls button { margin-right: 5px; }
+        .status { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h2>Тест WebSocket</h2>
+    <div>
+        Статус: <span id="status" class="status">Отключено</span>
+    </div>
+    <div class="controls">
+        <input type="text" id="msgInput" placeholder="Введите сообщение...">
+        <button id="sendBtn">Отправить</button>
+        <button id="sendLargeBtn">Отправить большое (100 КБ)</button>
+        <button id="closeBtn">Закрыть</button>
+        <button id="reconnectBtn">Переподключиться</button>
+    </div>
+    <div id="log"></div>
+
+    <script>
+        (function() {
+            const WS_URL = 'ws://127.0.0.1:8090/ws';
+            let ws = null;
+            let connected = false;
+
+            const statusEl = document.getElementById('status');
+            const logEl = document.getElementById('log');
+            const msgInput = document.getElementById('msgInput');
+            const sendBtn = document.getElementById('sendBtn');
+            const sendLargeBtn = document.getElementById('sendLargeBtn');
+            const closeBtn = document.getElementById('closeBtn');
+            const reconnectBtn = document.getElementById('reconnectBtn');
+
+            function log(msg) {
+                const date = new Date().toLocaleTimeString();
+                logEl.textContent += `[${date}] ${msg}\n`;
+                logEl.scrollTop = logEl.scrollHeight;
+            }
+
+            function setStatus(connectedState) {
+                connected = connectedState;
+                statusEl.textContent = connected ? 'Подключено' : 'Отключено';
+                statusEl.style.color = connected ? 'green' : 'red';
+            }
+
+            function connect() {
+                if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                    log('Уже подключено или подключается');
+                    return;
+                }
+                log('Подключение...');
+                try {
+                    ws = new WebSocket(WS_URL);
+                    ws.onopen = function() {
+                        setStatus(true);
+                        log('Соединение установлено');
+                    };
+                    ws.onmessage = function(event) {
+                        console.log(event.data.length);
+                        log(`Получено: ${event.data}`);
+                    };
+                    ws.onclose = function(event) {
+                        setStatus(false);
+                        log(`Соединение закрыто (код: ${event.code}, причина: ${event.reason || 'нет'})`);
+                    };
+                    ws.onerror = function(error) {
+                        log(`Ошибка: ${error.message || 'неизвестная ошибка'}`);
+                    };
+                } catch (e) {
+                    log(`Ошибка подключения: ${e.message}`);
+                }
+            }
+
+            function sendMessage(data) {
+                if (!ws || ws.readyState !== WebSocket.OPEN) {
+                    log('Нет активного соединения');
+                    return;
+                }
+                try {
+                    ws.send(data);
+                    log(`Отправлено: ${data.length > 50 ? data.substring(0, 50) + '…' : data}`);
+                } catch (e) {
+                    log(`Ошибка отправки: ${e.message}`);
+                }
+            }
+
+            function sendLarge() {
+                const size = 100 * 1024;
+                const chunk = 'A'.repeat(1024);
+                let big = '';
+                for (let i = 0; i < size / 1024; i++) {
+                    big += chunk;
+                }
+                if (big.length > size) big = big.substring(0, size);
+                sendMessage(big);
+                log(`(Отправлено большое сообщение размером ${big.length} байт)`);
+            }
+
+            function closeConnection() {
+                if (ws) {
+                    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                        ws.close();
+                        log('Закрытие инициировано клиентом');
+                    } else {
+                        log('Соединение уже закрыто или закрывается');
+                    }
+                } else {
+                    log('Нет соединения для закрытия');
+                }
+            }
+
+            connect();
+
+            sendBtn.addEventListener('click', function() {
+                const text = msgInput.value.trim();
+                if (text === '') {
+                    log('Введите сообщение');
+                    return;
+                }
+                sendMessage(text);
+                msgInput.value = '';
+            });
+
+            sendLargeBtn.addEventListener('click', sendLarge);
+
+            closeBtn.addEventListener('click', closeConnection);
+
+            reconnectBtn.addEventListener('click', function() {
+                if (ws) {
+                    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                        ws.close();
+                    }
+                }
+                setTimeout(connect, 300);
+            });
+
+            msgInput.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    sendBtn.click();
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -15,6 +15,8 @@ local response   = require("luhtp.response")
 local util       = require("luhtp.util")
 local router     = require("luhtp.router")
 local constants  = require("luhtp.constants")
+local ws         = require("luhtp.ws")
+local cors       = require("luhtp.cors")
 
 local luhtp = {
     sleep      = lunet.sleep,
@@ -29,6 +31,8 @@ local luhtp = {
     util       = util,
     router     = router,
     constants  = constants,
+    ws         = ws,
+    cors       = cors,
     __VERSION = "1.0"
 }
 
