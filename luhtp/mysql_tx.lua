@@ -131,7 +131,7 @@ SOFTWARE.
     deadlock is a retryable condition, and retrying is the caller's decision.
 ]]
 
-local native = require("lunet.mysql")
+local native = require("mysql")
 
 local M = {}
 
