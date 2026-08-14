@@ -120,11 +120,13 @@ local native = require("sqlite3")
 
 local M = {}
 
--- Sentinel key so a statement failure raised by a tx.* helper is
--- distinguishable from an arbitrary error thrown by fn.
 local TX_ERR = {}
 
-local VALID_MODES = { DEFERRED = true, IMMEDIATE = true, EXCLUSIVE = true }
+local BEGIN_MODES = {
+    DEFERRED = "BEGIN DEFERRED",
+    IMMEDIATE = "BEGIN IMMEDIATE",
+    EXCLUSIVE = "BEGIN EXCLUSIVE"
+}
 
 local function text(v)
     if type(v) == "table" and v.message ~= nil then
@@ -145,35 +147,15 @@ local function mkerr(message, poisoned)
     }, err_mt)
 end
 
----Run fn inside a transaction on one pinned connection.
----@param conn userdata Connection from lunet.sqlite3 open()
----@param fn function Receives a tx handle; return non-nil to COMMIT
----@param mode string|nil "DEFERRED" (default), "IMMEDIATE" or "EXCLUSIVE"
----@return any|nil result fn's first result on COMMIT, nil after ROLLBACK
----@return any err fn's second result on COMMIT, or the error table
-function M.transaction(conn, fn, mode)
-    if conn == nil then
-        return nil, mkerr("transaction requires a connection", false)
-    end
-    if type(fn) ~= "function" then
-        return nil, mkerr("transaction requires a function", false)
-    end
+local tx_pool = {}
+local pool_sz = 0
 
-    mode = mode or "DEFERRED"
-    if not VALID_MODES[mode] then
-        return nil, mkerr("invalid transaction mode: " .. tostring(mode)
-            .. " (expected DEFERRED, IMMEDIATE or EXCLUSIVE)", false)
-    end
-
-    local began, berr = native.exec(conn, "BEGIN " .. mode)
-    if not began then
-        return nil, mkerr(berr or "BEGIN failed", true)
-    end
-
+local function create_tx_bundle()
+    local tx_conn
     local tx = {}
 
     function tx.query(sql, ...)
-        local rows, e = native.query(conn, sql, ...)
+        local rows, e = native.query(tx_conn, sql, ...)
         if not rows then
             error({ [TX_ERR] = e or "query failed" }, 0)
         end
@@ -181,20 +163,70 @@ function M.transaction(conn, fn, mode)
     end
 
     function tx.query_row(sql, ...)
-        return tx.query(sql, ...)[1]
+        local rows, e = native.query(tx_conn, sql, ...)
+        if not rows then
+            error({ [TX_ERR] = e or "query failed" }, 0)
+        end
+        return rows[1]
     end
 
     function tx.exec(sql, ...)
-        local res, e = native.exec(conn, sql, ...)
+        local res, e = native.exec(tx_conn, sql, ...)
         if not res then
             error({ [TX_ERR] = e or "exec failed" }, 0)
         end
         return res
     end
 
+    local function set_conn(c)
+        tx_conn = c
+    end
+
+    return { tx, set_conn }
+end
+
+---Run fn inside a transaction on one pinned connection.
+---@param conn userdata Connection from lunet.sqlite3 open()
+---@param fn function Receives a tx handle; return non-nil to COMMIT
+---@param mode string|nil "DEFERRED" (default), "IMMEDIATE" or "EXCLUSIVE"
+---@return any|nil result fn's first result on COMMIT, nil after ROLLBACK
+---@return any err fn's second result on COMMIT, or the error table 
+function M.transaction(conn, fn, mode)
+    if conn == nil then
+        return nil, mkerr("transaction requires a connection", false)
+    end
+
+    local begin_sql = BEGIN_MODES[mode or "DEFERRED"]
+    if not begin_sql then
+        return nil, mkerr("invalid transaction mode: " .. tostring(mode), false)
+    end
+
+    local began, berr = native.exec(conn, begin_sql)
+    if not began then
+        return nil, mkerr(berr or "BEGIN failed", true)
+    end
+
+    local bundle
+    if pool_sz > 0 then
+        bundle = tx_pool[pool_sz]
+        tx_pool[pool_sz] = nil
+        pool_sz = pool_sz - 1
+    else
+        bundle = create_tx_bundle()
+    end
+
+    local tx = bundle[1]
+    local set_conn = bundle[2]
+
+    set_conn(conn)
+
     local ok, r1, r2 = pcall(fn, tx)
 
-    -- Commit path: fn completed and asked for a commit.
+    set_conn(nil)
+
+    pool_sz = pool_sz + 1
+    tx_pool[pool_sz] = bundle
+
     if ok and r1 ~= nil then
         local committed, cerr = native.exec(conn, "COMMIT")
         if not committed then
@@ -203,7 +235,6 @@ function M.transaction(conn, fn, mode)
         return r1, r2
     end
 
-    -- Abort path: fn raised, or returned nil to signal rollback.
     local rolled, rerr = native.exec(conn, "ROLLBACK")
     local poisoned = not rolled
 
