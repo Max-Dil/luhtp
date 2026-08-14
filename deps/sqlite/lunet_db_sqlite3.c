@@ -14,7 +14,10 @@ static const struct luaL_Reg lunet_db_methods[] = {
 };
 
 static const struct luaL_Reg lunet_db_module_funcs[] = {
-    {"open", lunet_db_open},
+    {"open",  lunet_db_open},
+    {"query", lunet_db_query},
+    {"exec",  lunet_db_exec},
+    {"close", lunet_db_close},
     {NULL, NULL}
 };
 
