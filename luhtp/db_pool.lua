@@ -130,10 +130,10 @@ function db_pool:get(no_wait)
     end
 end
 
-function db_pool:free(item)
+function db_pool:free(item, is_close)
     if not item then return end
 
-    if self.max and self.count >= self.max then
+    if is_close or (self.max and self.count >= self.max) then
         self.total_count = self.total_count - 1
         return self.close(item)
     end
