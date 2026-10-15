@@ -26,7 +26,7 @@ local function __client_listen()
     local header_end = 0
 
     while true do
-        local data, err = socket.read(obj.__tcp)
+        local data, err = socket.read(obj.__tcp, 1000)
         if data then
             buffer = buffer .. data
 
@@ -64,6 +64,7 @@ local function __client_listen()
                     end
                 end
             end
+        elseif err == "timeout" then
         elseif err == nil then
             logs:write("info", string.format("Client %s:%d closing", obj.host, obj.port))
             obj:close()

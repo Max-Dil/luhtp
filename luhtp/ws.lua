@@ -47,20 +47,38 @@ function ws:_pop_queue()
     return opcode, message
 end
 
-function ws:send(opcode, message)
+local function write_frame(self, opcode, message, wait)
     if self.closed then return false, "Closed" end
 
-    local encoded = frame.encode(message or "", opcode, false, true)
-    local ok, err = socket.write(self._tcp, encoded)
-    if not ok and err then
+    local encoded = frame.encode(tostring(message), opcode, false, true)
+    local err = socket.write(self._tcp, encoded, wait)
+    if err then
         logs:write("warning", string.format("WebSocket send error to %s:%d: %s", self.host or "unknown", self.port or 0, tostring(err)))
         self.closed = true
+        socket.close(self._tcp)
         return false, err
     end
     return true
 end
 
-function ws:receive()
+function ws:write(opcode, message)
+    return write_frame(self, opcode, message, false)
+end
+
+function ws:send(opcode, message)
+    return write_frame(self, opcode, message, true)
+end
+
+function ws:wreceive(delay)
+    while true do
+        local opcode, data = self:receive(delay)
+        if opcode or data ~= "timeout" then
+            return opcode, data
+        end
+    end
+end
+
+function ws:receive(timeout)
     if self.closed then return nil, "Closed" end
 
     if self._q_head <= self._q_tail then
@@ -68,7 +86,16 @@ function ws:receive()
     end
 
     while not self.closed do
-        local data, err = socket.read(self._tcp)
+        local data, err = socket.read(self._tcp, timeout or 1000)
+
+        if err == "timeout" then
+            return nil, err
+        end
+
+        if self.closed then
+            return nil, "Closed"
+        end
+
         if not data or err then
             if err then
                 logs:write("warning", string.format("WebSocket read error from %s:%d: %s", self.host, self.port, tostring(err)))
@@ -144,8 +171,20 @@ function ws:close(code, reason)
     local data    = frame.encode_close(code, reason)
     local encoded = frame.encode(data, ws.CLOSE, false, true)
 
-    socket.write(self._tcp, encoded)
-    socket.close(self._tcp)
+    local tcp = self._tcp
+
+    local err = socket.write(tcp, encoded, false)
+    if err then
+        socket.close(tcp)
+        return
+    end
+
+    local started = socket.read(tcp, 1000, function()
+        socket.close(tcp)
+    end)
+    if not started then
+        socket.close(tcp)
+    end
 end
 
 function ws:free()
@@ -179,7 +218,6 @@ local function parse_client_protocols(req)
         list[idx] = proto
         idx = idx + 1
     end
-    table.clear(list)
     return list
 end
 
@@ -246,7 +284,11 @@ local function upgrade(req, client_data, opts)
     end
 
     local tcp = client_data.tcp or client_data.__tcp
-    socket.write(tcp, handshake_response(req, chosen))
+    local werr = socket.write(tcp, handshake_response(req, chosen))
+    if werr then
+        logs:write("warning", string.format("WebSocket handshake write failed for %s:%d: %s", client_data.host, client_data.port, tostring(werr)))
+        return nil, nil, werr
+    end
 
     local instance = ws_pool:get()
 

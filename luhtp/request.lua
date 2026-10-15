@@ -1,4 +1,5 @@
 local util = require("luhtp.util")
+local cjson = require("cjson")
 
 local request = {}
 request.__index = request
@@ -13,6 +14,12 @@ local char_colon  = ":"
 local incomplete_request = "Incomplete request"
 local invalid_request_format = "Invalid request format"
 local invalid_request_line = "Invalid request line"
+
+function request.json(self)
+    if self.body then
+        return cjson.decode(self.body)
+    end
+end
 
 function request.parse(raw_request, client_data, req)
     local header_end_start, header_end_finish = raw_request:find(double_crlf, 1, true)

@@ -76,7 +76,7 @@ local cors = function(options)
                 end
             end
 
-            res:status(204):send()
+            res:status(204):send("0")
             return
         end
 
