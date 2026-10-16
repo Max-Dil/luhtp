@@ -26,7 +26,7 @@ local function __client_listen()
     local header_end = 0
 
     while true do
-        local data, err = socket.read(obj.__tcp, 1000)
+        local data, err = socket.read(obj.__tcp, 30000)
         if data then
             buffer = buffer .. data
 
